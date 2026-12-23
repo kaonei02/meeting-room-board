@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>會議室預約看板</title>
+<style>
+  :root {
+    --ink: #1c2b33;
+    --ink-soft: #55666f;
+    --line: #d5dde0;
+    --line-soft: #e8edef;
+    --page: #eef2f3;
+    --surface: #ffffff;
+    --past: #f1f3f4;
+    --accent: #0b6158;
+    --accent-dark: #084a43;
+    --accent-tint: #d9ece8;
+    --danger: #b3261e;
+    --danger-tint: #fbeae8;
+    --row-height: 40px;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 15px/1.5 "Microsoft JhengHei UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
+  }
+
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid #e08a00; outline-offset: 1px; }
+
+  main { max-width: 1440px; margin: 0 auto; padding: 24px 32px 40px; }
+
+  /* 頂部工具列 */
+  .toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink-soft); }
+  .current-date { margin: 0; font-size: 28px; font-weight: 700; line-height: 1.3; }
+  .controls { display: flex; gap: 8px; }
+
+  .btn, .controls input, .field input, .field select {
+    min-height: 40px;
+    padding: 6px 14px;
+    border: 1px solid #a9b7bd;
+    border-radius: 6px;
+    background: var(--surface);
+  }
+  .btn:hover { background: var(--accent-tint); border-color: var(--accent); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn-primary:hover { background: var(--accent-dark); }
+  .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; }
+  .btn-danger:hover { background: #8c1d17; border-color: #8c1d17; }
+
+  .notice {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    margin-bottom: 16px; padding: 10px 16px;
+    border: 1px solid var(--danger); border-radius: 6px;
+    background: var(--danger-tint); color: var(--danger);
+  }
+  .notice p { margin: 0; }
+
+  /* 時間軸 */
+  .board {
+    display: grid;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .corner, .room-head {
+    position: sticky; top: 0; z-index: 2;
+    padding: 10px 14px;
+    background: var(--surface);
+    border-bottom: 2px solid var(--ink);
+  }
+  .corner { border-top-left-radius: 8px; }
+  .room-head { border-left: 1px solid var(--line); font-weight: 700; }
+  .room-head:last-of-type { border-top-right-radius: 8px; }
+  .room-head span { margin-left: 8px; font-weight: 400; color: var(--ink-soft); }
+
+  .time-label {
+    padding: 2px 12px 0 0;
+    text-align: right;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-soft);
+    border-top: 1px solid var(--line-soft);
+  }
+  .time-label.hour { color: var(--ink); font-weight: 600; border-top-color: var(--line); }
+
+  .slot {
+    width: 100%; padding: 0 14px;
+    border: 0;
+    border-left: 1px solid var(--line);
+    border-top: 1px solid var(--line-soft);
+    background: transparent;
+    color: transparent;
+    text-align: left;
+    font-size: 14px;
+  }
+  .slot.hour { border-top-color: var(--line); }
+  .slot:not(:disabled):hover, .slot:focus-visible { background: var(--accent-tint); color: var(--accent-dark); }
+  .slot:focus-visible { position: relative; z-index: 1; }
+  .slot:disabled { background: var(--past); cursor: not-allowed; }
+
+  .booking {
+    display: flex; flex-direction: column;
+    min-width: 0; margin: 2px 5px 2px 6px; padding: 6px 12px;
+    border: 0; border-radius: 5px;
+    background: var(--accent); color: #fff;
+    text-align: left; line-height: 1.45;
+    overflow: hidden;
+  }
+  .booking:hover { background: var(--accent-dark); }
+  .booking.ended { background: #5d6d74; }
+  .booking.ended:hover { background: #4a585e; }
+  .booking > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .booking .b-title { font-weight: 700; }
+  .booking .b-booker, .booking .b-time { font-size: 13px; }
+  .booking .b-time { font-variant-numeric: tabular-nums; }
+  .booking.short { flex-direction: row; align-items: center; gap: 10px; padding: 0 12px; }
+  .booking.short .b-time { order: -1; flex: none; }
+  .booking.short .b-title { flex: 0 1 auto; min-width: 0; }
+  .booking.short .b-booker { flex: 0 0 auto; max-width: 35%; }
+
+  /* 對話框 */
+  dialog {
+    width: 480px; max-width: calc(100vw - 32px);
+    padding: 24px 28px;
+    border: 0; border-radius: 10px;
+    color: var(--ink);
+    box-shadow: 0 16px 48px rgb(28 43 51 / .3);
+  }
+  dialog::backdrop { background: rgb(28 43 51 / .5); }
+  dialog h2 { margin: 0 0 16px; font-size: 21px; overflow-wrap: anywhere; }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .field.wide { grid-column: 1 / -1; }
+  .field label { font-weight: 600; font-size: 14px; }
+  .field input, .field select { width: 100%; padding: 6px 10px; }
+  .field [aria-invalid="true"] { border-color: var(--danger); background: var(--danger-tint); }
+  .error { margin: 0; color: var(--danger); font-size: 14px; overflow-wrap: anywhere; }
+  .error:empty { display: none; }
+  .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+
+  .details { display: grid; grid-template-columns: auto 1fr; gap: 8px 20px; margin: 0; }
+  .details dt { color: var(--ink-soft); }
+  .details dd { margin: 0; overflow-wrap: anywhere; }
+  .confirm-text { margin: 18px 0 0; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <header class="toolbar">
+    <div>
+      <h1>會議室預約看板</h1>
+      <p class="current-date" id="currentDate" aria-live="polite"></p>
+    </div>
+    <div class="controls">
+      <button type="button" class="btn" id="prevDay">前一天</button>
+      <button type="button" class="btn" id="today">今天</button>
+      <button type="button" class="btn" id="nextDay">後一天</button>
+      <input type="date" id="datePicker" aria-label="選擇日期">
+    </div>
+  </header>
+
+  <div class="notice" id="notice" role="alert" hidden>
+    <p id="noticeText"></p>
+    <button type="button" class="btn" id="resetData">備份並重新開始</button>
+  </div>
+
+  <section class="board" id="board" aria-label="會議室時間軸"></section>
+</main>
+
+<!-- 新增預約 -->
+<dialog id="formDialog" aria-labelledby="formTitle">
+  <form id="bookingForm" novalidate>
+    <h2 id="formTitle">新增預約</h2>
+    <div class="fields">
+      <div class="field">
+        <label for="roomId">會議室</label>
+        <select id="roomId" name="roomId" aria-describedby="roomIdError"></select>
+        <p class="error" id="roomIdError"></p>
+      </div>
+      <div class="field">
+        <label for="date">日期</label>
+        <input type="date" id="date" name="date" aria-describedby="dateError">
+        <p class="error" id="dateError"></p>
+      </div>
+      <div class="field">
+        <label for="start">開始時間</label>
+        <select id="start" name="start" aria-describedby="startError conflictError"></select>
+        <p class="error" id="startError"></p>
+      </div>
+      <div class="field">
+        <label for="end">結束時間</label>
+        <select id="end" name="end" aria-describedby="endError conflictError"></select>
+        <p class="error" id="endError"></p>
+      </div>
+      <p class="error field wide" id="conflictError" role="alert"></p>
+      <div class="field wide">
+        <label for="title">主題</label>
+        <input type="text" id="title" name="title" autocomplete="off" aria-describedby="titleError">
+        <p class="error" id="titleError"></p>
+      </div>
+      <div class="field wide">
+        <label for="booker">預約人</label>
+        <input type="text" id="booker" name="booker" autocomplete="off" aria-describedby="bookerError">
+        <p class="error" id="bookerError"></p>
+      </div>
+      <p class="error field wide" id="saveError" role="alert"></p>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" id="closeForm">關閉</button>
+      <button type="submit" class="btn btn-primary">確認預約</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 預約詳情與取消確認 -->
+<dialog id="detailDialog" aria-labelledby="detailTitle">
+  <h2 id="detailTitle"></h2>
+  <dl class="details">
+    <dt>會議室</dt><dd id="detailRoom"></dd>
+    <dt>日期</dt><dd id="detailDate"></dd>
+    <dt>時間</dt><dd id="detailTime"></dd>
+    <dt>預約人</dt><dd id="detailBooker"></dd>
+  </dl>
+  <div class="actions" id="detailActions">
+    <button type="button" class="btn" id="askCancel">取消預約</button>
+    <button type="button" class="btn btn-primary" id="closeDetail">關閉</button>
+  </div>
+  <div id="confirmPanel" hidden>
+    <p class="confirm-text" id="confirmText">確定要取消這筆預約嗎？取消後無法復原。</p>
+    <p class="error" id="cancelError" role="alert"></p>
+    <div class="actions">
+      <button type="button" class="btn" id="keepBooking" aria-describedby="confirmText">保留預約</button>
+      <button type="button" class="btn btn-danger" id="confirmCancel">確認取消</button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+'use strict';
+
+/* ===== 1. 設定常數 ===== */
+const ROOMS = [
+  { id: 'A', name: 'A 會議室', capacity: 4 },
+  { id: 'B', name: 'B 會議室', capacity: 6 },
+  { id: 'C', name: 'C 會議室', capacity: 10 },
+  { id: 'D', name: 'D 會議室', capacity: 20 }
+];
+// 時間一律以「當日第幾分鐘」表示
+const DAY_START = 9 * 60;
+const DAY_END = 18 * 60;
+const SLOT = 30;
+const STORAGE_KEY = 'meeting-room-board.bookings';
+const BACKUP_KEY = 'meeting-room-board.backup';
+
+/* ===== 2. 日期時間工具（一律使用本地時區） ===== */
+const pad = (n, length = 2) => String(n).padStart(length, '0');
+
+function toDateString(d) {
+  return `${pad(d.getFullYear(), 4)}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function makeDate(dateString, minutes = 0) {
+  const [year, month, day] = dateString.split('-').map(Number);
+  const d = new Date(2000, 0, 1);
+  // 用 setFullYear 而非建構子，避免 0–99 年被當成 19xx 年
+  d.setFullYear(year, month - 1, day);
+  d.setHours(0, minutes, 0, 0);
+  return d;
+}
+
+function addDays(dateString, days) {
+  const d = makeDate(dateString);
+  d.setDate(d.getDate() + days);
+  return toDateString(d);
+}
+
+const formatTime = minutes => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+const formatRange = b => `${formatTime(b.start)}–${formatTime(b.end)}`;
+
+function formatDate(dateString) {
+  return makeDate(dateString).toLocaleDateString('zh-TW', {
+    year: 'numeric', month: 'long', day: 'numeric', weekday: 'long'
+  });
+}
+
+/* ===== 3. 資料存取 ===== */
+function isValidBooking(b) {
+  return b !== null && typeof b === 'object'
+    && [b.id, b.roomId, b.date, b.title, b.booker].every(v => typeof v === 'string')
+    && /^\d{4,}-\d{2}-\d{2}$/.test(b.date)
+    && [b.start, b.end].every(v => Number.isInteger(v) && v % SLOT === 0)
+    && b.start >= DAY_START && b.end <= DAY_END && b.start < b.end;
+}
+
+// 回傳 { bookings, error }；error 為 null、'corrupt' 或 'unavailable'
+function loadBookings() {
+  let raw;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return { bookings: [], error: 'unavailable' };
+  }
+  if (raw === null) return { bookings: [], error: null };
+  try {
+    const data = JSON.parse(raw);
+    if (Array.isArray(data) && data.every(isValidBooking)) return { bookings: data, error: null };
+  } catch { /* 無法解析時，與格式不符一併視為損壞 */ }
+  return { bookings: [], error: 'corrupt' };
+}
+
+// 寫入成功回傳 true
+function saveBookings(bookings) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(bookings));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/* ===== 4. 預約規則（純函式，不碰 DOM） ===== */
+// 比較的是格子的結束時間，因此進行中的格子仍可預約
+function isSlotEnded(date, start, now) {
+  return makeDate(date, start + SLOT) <= now;
+}
+
+// 時段為半開區間，前後相接不算衝突
+function findConflict(candidate, bookings) {
+  return bookings.find(b => b.roomId === candidate.roomId && b.date === candidate.date
+    && candidate.start < b.end && candidate.end > b.start);
+}
+
+// 回傳「欄位名稱 → 錯誤訊息」，沒有錯誤時為空物件
+function validateBooking(candidate, bookings, now) {
+  const errors = {};
+  if (!ROOMS.some(r => r.id === candidate.roomId)) errors.roomId = '請選擇會議室';
+  if (!candidate.date) errors.date = '請選擇有效的日期';
+  if (!candidate.start) errors.start = '請選擇開始時間';
+  if (!candidate.end) errors.end = '請選擇結束時間';
+  else if (candidate.start && candidate.end <= candidate.start) errors.end = '結束時間必須晚於開始時間';
+  if (!candidate.title) errors.title = '請填寫主題';
+  if (!candidate.booker) errors.booker = '請填寫預約人';
+
+  if (candidate.date && candidate.date < toDateString(now)) {
+    errors.date = '不能預約過去的日期';
+  } else if (candidate.date && candidate.start && isSlotEnded(candidate.date, candidate.start, now)) {
+    errors.start = '這個時段已經結束，請選擇較晚的時間';
+  }
+
+  if (!errors.roomId && !errors.date && !errors.start && !errors.end) {
+    const other = findConflict(candidate, bookings);
+    if (other) errors.conflict = `時段衝突：這間會議室 ${formatRange(other)} 已有預約「${other.title}」`;
+  }
+  return errors;
+}
+
+/* ===== 5. 畫面繪製 ===== */
+const $ = id => document.getElementById(id);
+let selectedDate = toDateString(new Date());
+let openedBooking = null;
+
+function createElement(tag, className, text) {
+  const el = document.createElement(tag);
+  el.className = className;
+  // 使用者輸入一律以純文字顯示
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+function renderNotice(error) {
+  $('notice').hidden = !error;
+  $('resetData').hidden = error !== 'corrupt';
+  $('noticeText').textContent = error === 'corrupt'
+    ? '已儲存的預約資料無法讀取，目前不能新增預約。重新開始前會先備份原始資料。'
+    : error ? '瀏覽器不允許存取本機儲存空間，無法讀取或保存預約。' : '';
+}
+
+function createBookingBlock(booking, now) {
+  const block = createElement('button', 'booking');
+  block.type = 'button';
+  block.dataset.key = `booking-${booking.id}`;
+  if (booking.end - booking.start === SLOT) block.classList.add('short');
+  if (makeDate(booking.date, booking.end) <= now) block.classList.add('ended');
+  block.title = `${booking.title}\n${booking.booker}\n${formatRange(booking)}`;
+  block.append(
+    createElement('span', 'b-title', booking.title),
+    createElement('span', 'b-booker', booking.booker),
+    createElement('span', 'b-time', formatRange(booking))
+  );
+  block.addEventListener('click', () => openDetail(booking));
+  return block;
+}
+
+function createSlot(room, start, now) {
+  const slot = createElement('button', 'slot', '＋ 預約');
+  slot.type = 'button';
+  slot.dataset.key = `slot-${room.id}-${start}`;
+  if (start % 60 === 0) slot.classList.add('hour');
+  slot.disabled = isSlotEnded(selectedDate, start, now);
+  slot.setAttribute('aria-label',
+    `${room.name} ${formatTime(start)} ${slot.disabled ? '已結束' : '可預約'}`);
+  slot.addEventListener('click', () => openForm(room.id, start));
+  return slot;
+}
+
+// focusKey：重畫後要聚焦的元素；省略時維持原本的焦點
+function render(focusKey = document.activeElement?.dataset?.key) {
+  const now = new Date();
+  const { bookings, error } = loadBookings();
+  const board = $('board');
+  const place = (el, column, row, span = 1) => {
+    el.style.gridColumn = column;
+    el.style.gridRow = `${row} / span ${span}`;
+    board.append(el);
+  };
+
+  renderNotice(error);
+  $('currentDate').textContent =
+    formatDate(selectedDate) + (selectedDate === toDateString(now) ? '（今天）' : '');
+  $('datePicker').value = selectedDate;
+
+  const slotCount = (DAY_END - DAY_START) / SLOT;
+  board.replaceChildren();
+  board.style.gridTemplateColumns = `76px repeat(${ROOMS.length}, minmax(0, 1fr))`;
+  board.style.gridTemplateRows = `auto repeat(${slotCount}, var(--row-height))`;
+
+  place(createElement('div', 'corner'), 1, 1);
+  ROOMS.forEach((room, index) => {
+    const head = createElement('div', 'room-head', room.name);
+    head.append(createElement('span', '', `${room.capacity} 人`));
+    place(head, index + 2, 1);
+  });
+
+  for (let i = 0; i < slotCount; i++) {
+    const start = DAY_START + i * SLOT;
+    place(createElement('div', start % 60 === 0 ? 'time-label hour' : 'time-label', formatTime(start)), 1, i + 2);
+  }
+
+  ROOMS.forEach((room, index) => {
+    const roomBookings = bookings.filter(b => b.roomId === room.id && b.date === selectedDate);
+    for (let i = 0; i < slotCount; i++) {
+      const start = DAY_START + i * SLOT;
+      const booking = roomBookings.find(b => b.start <= start && start < b.end);
+      if (!booking) {
+        place(createSlot(room, start, now), index + 2, i + 2);
+      } else if (booking.start === start) {
+        place(createBookingBlock(booking, now), index + 2, i + 2, (booking.end - booking.start) / SLOT);
+      }
+    }
+  });
+
+  if (focusKey) board.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus();
+}
+
+function showDate(dateString) {
+  selectedDate = dateString;
+  render();
+}
+
+/* ===== 6. 對話框與事件 ===== */
+const form = $('bookingForm');
+const FIELDS = ['roomId', 'date', 'start', 'end', 'title', 'booker'];
+const SAVE_FAILED = '無法寫入瀏覽器的儲存空間，變更沒有保存。';
+
+function fillTimeOptions(select, from, to) {
+  for (let t = from; t <= to; t += SLOT) select.add(new Option(formatTime(t), t));
+}
+
+function showErrors(errors) {
+  FIELDS.forEach(name => {
+    $(`${name}Error`).textContent = errors[name] || '';
+    const invalid = errors[name] || (errors.conflict && (name === 'start' || name === 'end'));
+    $(name).setAttribute('aria-invalid', String(Boolean(invalid)));
+  });
+  $('conflictError').textContent = errors.conflict || '';
+  $('saveError').textContent = errors.save || '';
+}
+
+function openForm(roomId, start) {
+  form.reset();
+  $('roomId').value = roomId;
+  $('date').value = selectedDate;
+  $('start').value = start;
+  $('end').value = start + SLOT;
+  showErrors({});
+  $('formDialog').showModal();
+  $('title').focus();
+}
+
+function submitForm(event) {
+  event.preventDefault();
+  const candidate = {
+    roomId: $('roomId').value,
+    date: $('date').value,
+    start: Number($('start').value),
+    end: Number($('end').value),
+    title: $('title').value.trim(),
+    booker: $('booker').value.trim()
+  };
+  // 送出時重新讀取，納入其他分頁剛新增的預約
+  const { bookings, error } = loadBookings();
+  const errors = validateBooking(candidate, bookings, new Date());
+  if (error) errors.save = '目前無法讀取預約資料，因此不能新增預約。';
+
+  if (Object.keys(errors).length === 0) {
+    candidate.id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    if (saveBookings([...bookings, candidate])) {
+      selectedDate = candidate.date;
+      $('formDialog').close();
+      render(`booking-${candidate.id}`);
+      return;
+    }
+    errors.save = SAVE_FAILED;
+  }
+  showErrors(errors);
+  form.querySelector('[aria-invalid="true"]')?.focus();
+}
+
+function showConfirm(visible) {
+  $('detailActions').hidden = visible;
+  $('confirmPanel').hidden = !visible;
+  $('cancelError').textContent = '';
+  $(visible ? 'keepBooking' : 'closeDetail').focus();
+}
+
+function openDetail(booking) {
+  openedBooking = booking;
+  const room = ROOMS.find(r => r.id === booking.roomId);
+  $('detailTitle').textContent = booking.title;
+  $('detailRoom').textContent = `${room.name}（${room.capacity} 人）`;
+  $('detailDate').textContent = formatDate(booking.date);
+  $('detailTime').textContent = formatRange(booking);
+  $('detailBooker').textContent = booking.booker;
+  $('detailDialog').showModal();
+  showConfirm(false);
+}
+
+function cancelBooking() {
+  const { bookings, error } = loadBookings();
+  if (error || !saveBookings(bookings.filter(b => b.id !== openedBooking.id))) {
+    $('cancelError').textContent = SAVE_FAILED;
+    return;
+  }
+  $('detailDialog').close();
+  render(`slot-${openedBooking.roomId}-${openedBooking.start}`);
+}
+
+function resetData() {
+  try {
+    // 先備份成功才清空，避免遺失原始資料
+    localStorage.setItem(BACKUP_KEY, localStorage.getItem(STORAGE_KEY));
+  } catch {
+    $('noticeText').textContent = '備份失敗，原始資料沒有變更。';
+    return;
+  }
+  if (saveBookings([])) render();
+  else $('noticeText').textContent = SAVE_FAILED;
+}
+
+// 對話框開啟時不重畫，等關閉後再更新
+function refresh() {
+  if (!document.querySelector('dialog[open]')) render();
+}
+
+// 對齊每分鐘整點更新，讓剛結束的格子變為不可預約
+function scheduleRefresh() {
+  setTimeout(() => {
+    refresh();
+    scheduleRefresh();
+  }, 60000 - Date.now() % 60000 + 50);
+}
+
+ROOMS.forEach(r => $('roomId').add(new Option(`${r.name}（${r.capacity} 人）`, r.id)));
+fillTimeOptions($('start'), DAY_START, DAY_END - SLOT);
+fillTimeOptions($('end'), DAY_START + SLOT, DAY_END);
+
+$('prevDay').addEventListener('click', () => showDate(addDays(selectedDate, -1)));
+$('nextDay').addEventListener('click', () => showDate(addDays(selectedDate, 1)));
+$('today').addEventListener('click', () => showDate(toDateString(new Date())));
+$('datePicker').addEventListener('change', e => showDate(e.target.value || selectedDate));
+$('resetData').addEventListener('click', resetData);
+
+form.addEventListener('submit', submitForm);
+$('closeForm').addEventListener('click', () => $('formDialog').close());
+$('closeDetail').addEventListener('click', () => $('detailDialog').close());
+$('askCancel').addEventListener('click', () => showConfirm(true));
+$('keepBooking').addEventListener('click', () => showConfirm(false));
+$('confirmCancel').addEventListener('click', cancelBooking);
+document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', refresh));
+
+window.addEventListener('storage', refresh);
+document.addEventListener('visibilitychange', refresh);
+
+render();
+scheduleRefresh();
+</script>
+</body>
+</html>

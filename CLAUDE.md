@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 現況
 
-會議室預約看板：在瀏覽器直接開啟的單頁工具，供個人練習與作品展示。目前只有規格書 `spec.md`，尚無程式碼。開始實作後，請在此補上 `index.html` 內部的程式架構。
+會議室預約看板：在瀏覽器直接開啟的單頁工具，供個人練習與作品展示。MVP（F1–F4）已實作於 `index.html`。
 
 `spec.md` 是需求的唯一依據，實作前先讀。標示「（假設）」的項目是未經訪談確認的暫定預設值，可以修改；其餘是已確認的決定。
 
@@ -17,8 +17,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 執行與驗證
 
-- 執行：雙擊 `index.html`（建立後），以 `file://` 開啟。沒有建置、lint 或自動化測試指令。
+- 執行：雙擊 `index.html`，以 `file://` 開啟。沒有建置、lint 或自動化測試指令。
 - 驗證：依 `spec.md` 第 6 節的 AC1–AC12 在 Chrome 或 Edge 操作。
+
+## 程式架構
+
+`index.html` 的 script 由上而下分為六區：設定常數、日期時間工具、資料存取、預約規則、畫面繪製、對話框與事件。
+
+- 時間一律存成「當日第幾分鐘」的整數，日期存成 `YYYY-MM-DD` 本地日期字串，只在顯示時格式化。
+- localStorage 是唯一的資料來源，記憶體中不保留預約清單。`render()` 每次重新讀取並重畫整個看板；新增與取消在寫入前也會重新讀取，以納入其他分頁的變更。
+- 資料損壞時不可寫入，以免覆蓋原始資料；使用者按「備份並重新開始」後才清空。
+- 預約規則是純函式，不碰 DOM，現在時間由參數 `now` 傳入。
+- 重畫會換掉所有格子，因此以 `data-key` 還原焦點；對話框開啟時，`refresh()` 不重畫，關閉後才更新。
+- 使用者輸入一律用 `textContent` 顯示，不用 `innerHTML`。
 
 ## 容易違反的限制
 
