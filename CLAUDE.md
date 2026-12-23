@@ -10,14 +10,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 開發規範
 
-- 整個專案的程式只有一個 HTML 檔案，檔名固定為 `index.html`。CSS 與 JavaScript 都內嵌其中，禁止拆分成多個檔案。
+- 主程式是 `index.html`，CSS 與 JavaScript 內嵌其中。唯一的例外是衝突檢查函式 `findConflict()`，放在 `app.js`，供 `index.html` 與 `test.html` 共用。除此之外禁止再拆分檔案。
 - 禁止引入外部框架。
 - 所有介面文字與程式註解使用繁體中文。
 - 每次修改後，用一句話說明改了什麼。
 
 ## 執行與驗證
 
-- 執行：雙擊 `index.html`，以 `file://` 開啟。沒有建置、lint 或自動化測試指令。
+- 執行：雙擊 `index.html`，以 `file://` 開啟。沒有建置或 lint 指令。`app.js` 必須與它放在同一個資料夾。
+- 測試：雙擊 `test.html`，檢查 `findConflict()` 的測試是否全部通過。修改 `app.js` 後必須執行。
 - 驗證：依 `spec.md` 第 6 節的 AC1–AC12 在 Chrome 或 Edge 操作。
 
 ## 程式架構
@@ -34,7 +35,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 容易違反的限制
 
 - 只用原生 HTML、CSS、JavaScript，不加第三方套件、建置工具或 TypeScript。
-- 使用內嵌的一般 `<script>`，不用 `import`／`export` 或 `type="module"`：ES modules 在 `file://` 下會被多數瀏覽器阻擋。
+- 使用一般 `<script>`（內嵌或以相對路徑載入 `app.js`），不用 `import`／`export` 或 `type="module"`：ES modules 在 `file://` 下會被多數瀏覽器阻擋。
 - 必須能離線運作，不可引用 CDN、網路字型或任何遠端資源。
 - 預約資料只存 localStorage，沒有後端；會議室清單寫在 `index.html` 內 script 開頭的設定常數，不做管理介面。
 - 日期與時間一律採本地時區。產生日期字串時不要用 `toISOString()`，它會轉成 UTC，可能差一天。

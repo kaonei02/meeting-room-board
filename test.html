@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>衝突檢查測試</title>
+<style>
+  body { max-width: 960px; margin: 32px auto; padding: 0 16px; font-family: "Microsoft JhengHei", "PingFang TC", sans-serif; color: #1f2d33; }
+  #summary { padding: 12px 16px; border-radius: 6px; font-size: 1.25rem; font-weight: bold; background: #fbe4e1; color: #8f1d12; }
+  #summary.pass { background: #dff3e4; color: #14552a; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 10px 12px; border-bottom: 1px solid #ccd6da; text-align: left; }
+  tr.fail { background: #fbe4e1; }
+</style>
+</head>
+<body>
+<h1>衝突檢查測試</h1>
+<p id="summary" role="status">測試沒有執行完成，請開啟主控台查看錯誤</p>
+<p>既有預約：A 會議室 10:00–12:00。以下各項是在同一天新增另一筆預約。</p>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>測試名稱</th><th>新預約</th><th>預期值</th><th>實際值</th><th>結果</th></tr></thead>
+    <tbody id="results"></tbody>
+  </table>
+</div>
+
+<script src="app.js"></script>
+<script>
+'use strict';
+
+// 與主程式相同，時間以「當日第幾分鐘」表示
+const hour = h => h * 60;
+const booking = (roomId, from, to) => ({ roomId, date: '2030-01-15', start: hour(from), end: hour(to) });
+const existing = booking('A', 10, 12);
+
+const TESTS = [
+  { name: '完全相同時段', candidate: booking('A', 10, 12), expected: '衝突' },
+  { name: '完全錯開的時段', candidate: booking('A', 14, 16), expected: '允許' },
+  { name: '部分重疊：與既有預約的前段重疊', candidate: booking('A', 9, 11), expected: '衝突' },
+  { name: '部分重疊：與既有預約的後段重疊', candidate: booking('A', 11, 13), expected: '衝突' },
+  { name: '完全包含：新預約在既有預約之內', candidate: booking('A', 10.5, 11.5), expected: '衝突' },
+  { name: '完全包含：新預約涵蓋既有預約', candidate: booking('A', 9, 13), expected: '衝突' },
+  { name: '緊鄰時段：接在既有預約之後', candidate: booking('A', 12, 14), expected: '允許' },
+  { name: '緊鄰時段：接在既有預約之前', candidate: booking('A', 9, 10), expected: '允許' },
+  { name: '不同會議室的相同時段', candidate: booking('B', 10, 12), expected: '允許' }
+];
+
+const formatTime = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+// 函式不存在或執行出錯時，記為該項測試失敗，不中斷其他測試
+function run(candidate) {
+  try {
+    return findConflict(candidate, [existing]) ? '衝突' : '允許';
+  } catch (e) {
+    return `錯誤：${e.message}`;
+  }
+}
+
+let passed = 0;
+TESTS.forEach(({ name, candidate, expected }) => {
+  const actual = run(candidate);
+  const ok = actual === expected;
+  if (ok) passed++;
+  const row = document.getElementById('results').insertRow();
+  if (!ok) row.className = 'fail';
+  const range = `${candidate.roomId} ${formatTime(candidate.start)}–${formatTime(candidate.end)}`;
+  [name, range, expected, actual, ok ? '✅' : '❌'].forEach(text => { row.insertCell().textContent = text; });
+});
+
+const summary = document.getElementById('summary');
+summary.textContent = `通過 ${passed} 項／共 ${TESTS.length} 項`;
+summary.classList.toggle('pass', passed === TESTS.length);
+</script>
+</body>
+</html>

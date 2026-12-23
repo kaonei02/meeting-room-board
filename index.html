@@ -265,6 +265,7 @@
   </div>
 </dialog>
 
+<script src="app.js"></script>
 <script>
 'use strict';
 
@@ -352,12 +353,6 @@ function saveBookings(bookings) {
 // 比較的是格子的結束時間，因此進行中的格子仍可預約
 function isSlotEnded(date, start, now) {
   return makeDate(date, start + SLOT) <= now;
-}
-
-// 時段為半開區間，前後相接不算衝突
-function findConflict(candidate, bookings) {
-  return bookings.find(b => b.roomId === candidate.roomId && b.date === candidate.date
-    && candidate.start < b.end && candidate.end > b.start);
 }
 
 // 回傳「欄位名稱 → 錯誤訊息」，沒有錯誤時為空物件
