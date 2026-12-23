@@ -56,6 +56,15 @@
   .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; }
   .btn-danger:hover { background: #8c1d17; border-color: #8c1d17; }
 
+  /* 純文字按鈕：沒有外框與底色 */
+  .btn-text {
+    min-height: 40px; padding: 6px 8px;
+    border: 0; background: none;
+    color: var(--accent); font-weight: 600;
+  }
+  .btn-text:hover { color: var(--accent-dark); text-decoration: underline; text-underline-offset: 4px; }
+  .btn-text:disabled { color: var(--ink-soft); font-weight: 400; text-decoration: none; cursor: not-allowed; }
+
   .notice {
     display: flex; align-items: center; justify-content: space-between; gap: 16px;
     margin-bottom: 16px; padding: 10px 16px;
@@ -176,6 +185,7 @@
       <button type="button" class="btn" id="today">今天</button>
       <button type="button" class="btn" id="nextDay">後一天</button>
       <input type="date" id="datePicker" aria-label="選擇日期">
+      <button type="button" class="btn-text" id="exportCsv">匯出 CSV</button>
     </div>
   </header>
 
@@ -374,6 +384,25 @@ function validateBooking(candidate, bookings, now) {
   return errors;
 }
 
+// 指定日期的預約，依會議室順序、開始時間排列
+function listBookings(date, bookings) {
+  return ROOMS.flatMap(room => bookings
+    .filter(b => b.roomId === room.id && b.date === date)
+    .sort((a, b) => a.start - b.start));
+}
+
+function toCsvCell(text) {
+  // 開頭為公式字元時加上單引號，避免試算表把使用者輸入當成公式執行
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+function toCsv(bookings) {
+  const rows = bookings.map(b => [ROOMS.find(r => r.id === b.roomId).name, formatRange(b), b.booker]);
+  return [['會議室', '時段', '預約人'], ...rows]
+    .map(row => row.map(toCsvCell).join(',') + '\r\n').join('');
+}
+
 /* ===== 5. 畫面繪製 ===== */
 const $ = id => document.getElementById(id);
 let selectedDate = toDateString(new Date());
@@ -449,6 +478,9 @@ function render(focusKey = document.activeElement?.dataset?.key) {
   $('currentDate').textContent =
     formatDate(selectedDate) + (selectedDate === toDateString(now) ? '（今天）' : '');
   $('datePicker').value = selectedDate;
+  const isEmpty = listBookings(selectedDate, bookings).length === 0;
+  $('exportCsv').disabled = isEmpty;
+  $('exportCsv').title = isEmpty ? '這一天沒有可匯出的預約' : '';
 
   const slotCount = (DAY_END - DAY_START) / SLOT;
   board.replaceChildren();
@@ -584,6 +616,23 @@ function cancelBooking() {
   render(`slot-${openedBooking.roomId}-${openedBooking.start}`);
 }
 
+function exportCsv() {
+  const { bookings, error } = loadBookings();
+  const list = listBookings(selectedDate, bookings);
+  if (error || list.length === 0) {
+    render();
+    return;
+  }
+  // 開頭加上 BOM，Excel 才會以 UTF-8 正確顯示中文
+  const url = URL.createObjectURL(new Blob(['\uFEFF' + toCsv(list)], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `會議室預約_${selectedDate}.csv`;
+  link.click();
+  // 延後釋放，確保瀏覽器已開始下載
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function resetData() {
   try {
     // 先備份成功才清空，避免遺失原始資料
@@ -617,6 +666,7 @@ $('prevDay').addEventListener('click', () => showDate(addDays(selectedDate, -1))
 $('nextDay').addEventListener('click', () => showDate(addDays(selectedDate, 1)));
 $('today').addEventListener('click', () => showDate(toDateString(new Date())));
 $('datePicker').addEventListener('change', e => showDate(e.target.value || selectedDate));
+$('exportCsv').addEventListener('click', exportCsv);
 $('resetData').addEventListener('click', resetData);
 
 form.addEventListener('submit', submitForm);
